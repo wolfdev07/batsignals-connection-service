@@ -11,12 +11,19 @@ import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.annotation.*;
 import io.micronaut.serde.ObjectMapper;
+import jakarta.validation.Valid;
+import io.micronaut.scheduling.TaskExecutors;
+import io.micronaut.scheduling.annotation.ExecuteOn;
 
 import java.io.IOException;
 import java.util.Map;
 import java.util.Optional;
 
+/**
+ * Controller de conexiones entre usuarios
+ */
 @Controller
+@ExecuteOn(TaskExecutors.BLOCKING)
 public class ConnectionController {
     
     private final RedisRepository redisRepository;
@@ -34,16 +41,12 @@ public class ConnectionController {
     /**
      * @param registerRequest
      * @param request
-     * @return 
+     * @return Registro existoso, o error.
      */
     @Post("/register")
-    public HttpResponse<?> register (@Body RegisterRequest registerRequest, HttpRequest<?> request) {
+    public HttpResponse<?> register (@Body @Valid RegisterRequest registerRequest, HttpRequest<?> request) {
         
         String username = registerRequest.username();
-
-        if (!username.matches("^[a-zA-Z0-9]+$")) {
-            return HttpResponse.badRequest(Map.of("error", "El nombre de usuario solo puede contener letras y números."));
-        }
 
         if (redisRepository.findUserConnection(username).isPresent()) {
             return HttpResponse.status(HttpStatus.CONFLICT).body(Map.of("error", "El nombre de usuario ya registrado."));
@@ -75,7 +78,7 @@ public class ConnectionController {
         Optional<String> connectionJson = redisRepository.findUserConnection(username);
 
         if (connectionJson.isEmpty()) {
-            return HttpResponse.notFound();
+            return HttpResponse.notFound(Map.of("error", "Usuario no encontrado"));
         }
 
         try {
