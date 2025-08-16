@@ -1,0 +1,14 @@
+micronaut:
+  application:
+    name: connectionService
+  # Configuración para la conexión a Redis
+  redis:
+    uri: redis://localhost:6379 # Cambia esto si tu Redis está en otro lugar
+
+# Configuraciones personalizadas para nuestra aplicación
+app:
+  # Tiempo de vida (en segundos) para las entradas de usuario en Redis
+  user-ttl-seconds: 120 # 2 minutos
+  # URL base de nuestro servicio de claves (KMS)
+  kms:
+    url: http://localhost:8080 # Asegúrate de que tu KMS esté corriendo en este puerto

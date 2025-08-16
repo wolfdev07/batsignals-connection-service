@@ -1,0 +1,91 @@
+package com.batsignals.controller;
+
+import com.batsignals.client.KmsClient;
+import com.batsignals.dto.ConnectionData;
+import com.batsignals.dto.RegisterRequest;
+import com.batsignals.repository.RedisRepository;
+import com.batsignals.service.EncryptionService;
+
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
+import io.micronaut.http.HttpStatus;
+import io.micronaut.http.annotation.*;
+import io.micronaut.serde.ObjectMapper;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.Optional;
+
+@Controller
+public class ConnectionController {
+    
+    private final RedisRepository redisRepository;
+    private final KmsClient kmsClient;
+    private final EncryptionService encryptionService;
+    private final ObjectMapper objectMapper;
+
+    public ConnectionController(RedisRepository redisRepository, KmsClient kmsClient, EncryptionService encryptionService, ObjectMapper objectMapper) {
+        this.redisRepository = redisRepository;
+        this.kmsClient = kmsClient;
+        this.encryptionService = encryptionService;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * @param registerRequest
+     * @param request
+     * @return 
+     */
+    @Post("/register")
+    public HttpResponse<?> register (@Body RegisterRequest registerRequest, HttpRequest<?> request) {
+        
+        String username = registerRequest.username();
+
+        if (!username.matches("^[a-zA-Z0-9]+$")) {
+            return HttpResponse.badRequest(Map.of("error", "El nombre de usuario solo puede contener letras y números."));
+        }
+
+        if (redisRepository.findUserConnection(username).isPresent()) {
+            return HttpResponse.status(HttpStatus.CONFLICT).body(Map.of("error", "El nombre de usuario ya registrado."));
+        }
+
+        String clientIp = request.getRemoteAddress().getAddress().getHostAddress();
+
+        // I. Obtener la clave de encriptación del KMS
+        String encryptionKey = kmsClient.getCurrentKey().key();
+
+        // II. Encriptar la IP y el PIN
+        String encryptedIp = encryptionService.encrypt(clientIp, encryptionKey);
+        String encryptedPin = encryptionService.encrypt(registerRequest.pin(), encryptionKey);
+
+        // III. Persistir en REDIS
+        redisRepository.saveUserConnection(username, encryptedIp, encryptedPin);
+
+        System.out.printf("Usuario '%s' registrado con IP y PIN encriptados.%n", username);
+        return HttpResponse.ok(Map.of("status", "Registrado Satisfactoriamente"));
+    }
+
+    
+    /**
+     * @param username
+     * @return
+     */
+    @Get("/lookup/{username}")
+    public HttpResponse<Map<String, String>> lookup(String username) {
+        Optional<String> connectionJson = redisRepository.findUserConnection(username);
+
+        if (connectionJson.isEmpty()) {
+            return HttpResponse.notFound();
+        }
+
+        try {
+            ConnectionData data = objectMapper.readValue(connectionJson.get(), ConnectionData.class);
+            return HttpResponse.ok(Map.of("connectionInfo", data.encryptedIp()));
+        } catch (IOException e) {
+            System.err.println("Error al deserializar datos de Redis para el usuario: " + username);
+            return HttpResponse.serverError(Map.of("error", "No se pudieron procesar los datos del usuario."));
+        }
+    }
+
+}
+
